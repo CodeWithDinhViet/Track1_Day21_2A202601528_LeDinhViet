@@ -11,9 +11,12 @@ Cần có đủ:
 |---|---|---|
 | `dataset-v1.jsonl` | `dataset.jsonl` (root) | Dataset nhóm chốt — đầu vào mọi lần chạy |
 | `results-v1.jsonl` (v2, v3...) | `results.jsonl` (root) | Output tutor thật: input, output JSON, `tool_calls`, tokens, cost từng câu |
-| `labels.csv` | Export từ `report.html` | Nhãn người của các thành viên (vòng chấm độc lập) |
+| `labels.csv` | Chốt sau thảo luận | Nhãn consensus của candidate v2 |
+| `labels-v2-yen.csv`, `labels-v2-reviewer2.csv` | Export từ hai blind report | Hai vòng chấm độc lập trước đồng thuận |
+| `human-agreement-v2.md` | `eval/agreement.py` + review tay | Agreement và lý do từng disagreement |
 | `judge-prompt-v1.md` (v2...) | `eval/judge_prompt.md` | Prompt judge TỪNG VÒNG — copy trước mỗi lần sửa |
 | `verdicts-v1.jsonl` (v2...) | `verdicts.jsonl` (root) | Output judge từng vòng calibration |
+| `verdicts-candidate-v2.jsonl` | Judge prompt v2 chạy trên output mới | Evidence kiểm chứng ngoài tập calibration |
 | `braintrust-link.md` | tự tạo | Link project Braintrust/LangSmith — trace mọi run |
 
 Số liệu trong mục 5 (Calibration Report) của `deliverables/REPORT.md` phải đối chiếu được với các

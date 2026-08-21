@@ -17,7 +17,9 @@ Track1_Day21_MHV_HoVaTen/
 │   └── evidence/                  # DATA THÔ — input/output thật của từng bước chạy
 │       ├── dataset-v1.jsonl       # dataset nhóm chốt (đầu vào mọi lần chạy)
 │       ├── results-v1.jsonl       # output tutor (mỗi row: input, output JSON, tool_calls, tokens, cost)
-│       ├── labels.csv             # nhãn người của 3 thành viên (vòng chấm độc lập)
+│       ├── labels.csv             # nhãn consensus của candidate cuối
+│       ├── labels-v2-yen.csv      # reviewer 1 chấm blind, độc lập
+│       ├── labels-v2-reviewer2.csv # reviewer 2 chấm blind, độc lập
 │       ├── judge-prompt-v1.md     # judge prompt vòng 1
 │       ├── judge-prompt-v2.md     # judge prompt vòng 2 (diff với v1 phải giải thích trong mục 5 của REPORT.md)
 │       ├── verdicts-v1.jsonl      # output judge vòng 1
@@ -38,6 +40,9 @@ từng vòng.
 - [ ] Số liệu trong REPORT.md khớp với data trong deliverables/evidence/ (kiểm chứng được)
 - [ ] Verdict có đủ 5 phần report và một quyết định rõ ràng
 - [ ] `ai-support-log.md` là của chính người nộp
+
+Repo này có hai reviewer thực tế. Agreement trước đồng thuận và năm disagreement được
+lưu tại `evidence/human-agreement-v2.md`; không thêm reviewer giả chỉ để khớp ví dụ.
 
 ## Gợi ý
 

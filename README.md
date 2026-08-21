@@ -1,5 +1,23 @@
 # K3 Track 1 · Day 20–21 — AI Evaluation (eval-kit)
 
+## Bản nộp
+
+Khi nộp, đặt tên thư mục ngoài là
+`Track1_Day21_2A202601388_NguyenThiHaiYen`. Các file chấm chính đã nằm đúng cấu trúc:
+
+```text
+Track1_Day21_2A202601388_NguyenThiHaiYen/
+├── README.md
+├── deliverables/
+│   ├── REPORT.md
+│   └── evidence/
+└── ai-support-log.md
+```
+
+`deliverables/evidence/` giữ cả dữ liệu tối thiểu và evidence mở rộng: hai nhãn reviewer
+độc lập, agreement trước đồng thuận, consensus, code scorecard, scenario review và raw
+Judge verdict. Bài thực tế có hai reviewer nên không tạo giả reviewer thứ ba.
+
 Repo làm bài capstone **AI Evaluation** của case **VLearn AI Tutor** — trợ giảng trả lời
 câu hỏi học viên, chỉ dựa trên tài liệu khóa học, output là JSON
 `{scope, answer, sources, followup_questions}`.

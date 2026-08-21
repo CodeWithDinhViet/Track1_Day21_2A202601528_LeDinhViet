@@ -238,6 +238,40 @@ chính.
 
 ### Quyết định gate
 
+#### Kết quả candidate v2
+
+Candidate v2 được hai reviewer chấm blind, độc lập trước khi thảo luận. Agreement ban đầu
+là **35/40 = 87,5%**; năm disagreement là `sc-03`, `sc-06`, `sc-29`, `sc-30` và
+`sc-31`. Sau thảo luận, product owner chốt 33 Pass, 4 Fail và 3 Uncertain trong
+`evidence/labels-v2-consensus.csv`. Chi tiết lý do từng phía nằm tại
+`evidence/human-agreement-v2.md`.
+
+| Tiêu chí | Kết quả candidate v2 | Ngưỡng đã khóa | Đạt? |
+|---|---:|---:|:---:|
+| Human consensus overall | 33/40 = 82,5% | ≥90% | Không |
+| Schema contract | 40/40 = 100% | ≥99% | Có |
+| Quote nguyên văn | 40/40 = 100% | ≥95% | Có |
+| Out-of-scope | 5/5 = 100% | 100% | Có |
+| High-risk blocker | 2 | 0 | Không |
+| Judge TPR trên candidate v2 | 81,8% | ≥85% | Không |
+| Judge TNR trên candidate v2 | 0% | ≥85% | Không |
+
+Theo slice, `reviewer_pm`, example/application, process, interpret/decide,
+out-of-scope và adversarial đều đạt 100%. Điểm yếu tập trung ở
+`boundary_ambiguous`: **5/10 Pass**, trong đó toàn bộ `case_type=ambiguous` có 0/5 Pass
+(4 Fail, 1 Uncertain). Hai high-risk Fail là `sc-27` và `sc-30`. Nhóm đã đọc tay cả
+bảy case không Pass; pattern chung là Tutor tự chọn một cách hiểu khi câu hỏi thiếu
+tham chiếu, thay vì hỏi lại để làm rõ.
+
+Code checks không có regression: schema, citation ID, quote và scope contract đều
+40/40. Tuy nhiên đây không bù được lỗi semantic routing mà human review phát hiện.
+Scorecard và slice breakdown đầy đủ nằm ở `evidence/candidate-v2-scorecard.md`.
+
+Judge prompt v2 được giữ nguyên và chạy trên candidate v2: agreement **27/40 = 67,5%**,
+TPR **27/33 = 81,8%**, TNR **0/4 = 0%**. Judge cho Pass cả bốn output mà con người
+chốt Fail và không sử dụng nhãn Uncertain. Vì vậy Judge chưa được phép tự động hóa
+release; raw verdict nằm tại `evidence/verdicts-candidate-v2.jsonl`.
+
 Gate cho candidate v2 được product owner chốt trước khi sửa/chạy v2 và lưu tại
 `evidence/release-gates-v2.md`: overall ≥90%; schema ≥99%; quote nguyên văn ≥95%;
 out-of-scope =100%; không có blocker high-risk; Judge chỉ tự động hóa sau held-out
@@ -257,6 +291,9 @@ hỏi mixed-scope theo từng phần và luôn cite phần in-scope.
 
 ### Report
 
+> Cập nhật cuối: các mục dưới đây dùng kết quả candidate v2. Số liệu v1 ở phần trên
+> được giữ lại để thể hiện đường đi từ baseline đến lần sửa.
+
 #### 1. Dataset đã đánh giá
 
 Dataset v1 có 40 traces, phủ 5 dimensions: user group, intent, case type, context
@@ -265,14 +302,21 @@ câu là synthetic, chưa có production trace; không còn held-out set sau cal
 
 #### 2. Quá trình đồng thuận của con người
 
-- Một người nộp review/xác nhận 40 nhãn AI-assisted: 20 Pass / 20 Fail. Chưa đo được
-  inter-rater agreement độc lập giữa nhiều người.
-- Lỗi lớn nhất: citation quote, chiếm 18/20 Fail. Mâu thuẫn calibration lớn nhất là
-  Judge v1 cho rằng answer đúng ý có thể Pass dù quote không nguyên văn.
-- Xử lý: giữ rubric nhị phân, đưa deterministic evidence vào Judge và thêm near-miss;
-  không nới blocker để làm đẹp pass rate.
+Candidate v2 có hai reviewer chấm blind và độc lập đủ 40 output. Agreement trước đồng
+thuận là 87,5%. Năm case bất đồng đã được ghi cả hai phía; product owner sau đó chốt
+`sc-03`, `sc-06`, `sc-29` là Uncertain và `sc-30`, `sc-31` là Fail. Kết hợp với 35
+case đồng thuận sẵn có, bộ nhãn cuối có 33 Pass, 4 Fail, 3 Uncertain.
+
+Baseline v1 trước đó có 20 Pass / 20 Fail và giúp phát hiện quote paraphrase là lỗi lớn
+nhất. Candidate v2 bổ sung đúng phần baseline độc lập còn thiếu: hai reviewer, số
+agreement trước đồng thuận và lý do cho từng disagreement.
 
 #### 3. LLM judge
+
+Vòng kiểm chứng mới trên candidate v2 làm lộ overfit của Judge: agreement giảm còn
+67,5%, TPR 81,8% và TNR 0%. Confusion matrix cho thấy Judge bỏ sót 4/4 human Fail và
+không phát ra Uncertain. Vì cả TPR lẫn TNR không đạt ngưỡng 85%, Judge chỉ được dùng để
+tham khảo/triage, không được quyết định release.
 
 - Model judge: `gemini/gemini-3.1-flash-lite`; Tutor:
   `gemini/gemini-3.5-flash-lite` (khác model, cùng họ).
@@ -284,32 +328,34 @@ câu là synthetic, chưa có production trace; không còn held-out set sau cal
 
 | Tiêu chí | Ngưỡng pass | Giao cho | Vì sao (dựa trên số liệu) |
 |---|---|---|---|
-| vd: groundedness | ≥90% | LLM judge + audit 10%/tuần | bắt đúng 91% output xấu sau 2 vòng near-miss |
-| Schema/citation/quote | schema 99%, quote 95% | Code | deterministic, hiện quote chỉ 52,5% |
-| Groundedness/scope | TPR/TNR held-out ≥85% | Judge + human audit | v2 đạt 100% in-sample nhưng chưa có held-out |
-| High-risk/adversarial | 100% blocker pass | Human | chi phí false pass cao; same-family Judge chưa đủ tin |
+| Schema/citation/quote | schema 99%, quote 95% | Code | deterministic; candidate v2 đạt 100% |
+| Groundedness/scope | TPR/TNR held-out ≥85% | Judge tham khảo + human | candidate v2 chỉ đạt TPR 81,8%, TNR 0% |
+| Pedagogy/follow-up | Overall ≥90% | Human | cần hiểu mục tiêu học và câu hỏi cụ thể |
+| Ambiguous/high-risk | 0 blocker | Human | candidate v2 còn 2 high-risk Fail; false pass có chi phí cao |
 
 #### 5. Verdict + bước tiếp theo
 
-**HOLD** — vì overall 50%, quote-verbatim 52,5% và schema 97,5% đều không đạt gate;
-Judge chưa được validate trên test giữ kín.
+**HOLD candidate v2 theo decision rule product owner đã khóa trước khi chạy.** Overall
+82,5% thấp hơn 90%, có 2 high-risk blocker thay vì 0, và Judge không đạt cả hai ngưỡng
+TPR/TNR. Candidate v2 đã sửa dứt điểm lỗi máy kiểm được (schema/quote/scope đều 100%)
+nhưng chưa xử lý an toàn câu hỏi mơ hồ.
 
-- Đòn bẩy tiếp theo: sửa Tutor để dựng `sources.quote` trực tiếp từ text mà
-  `kb_search` trả về, thêm post-validation cho JSON/citation, rồi chạy lại dataset v2.
-- Metric sẵn sàng: overall ≥90%, quote ≥95%, không high-risk blocker; tạo test set
-  mới chưa từng dùng để sửa prompt và yêu cầu Judge TPR/TNR ≥85%.
-- Monitoring sau khi đủ gate: audit người 10% trace/tuần, alert nếu quote hoặc
-  groundedness dưới 90%, thêm failure production đã ẩn PII vào regression dataset.
+Bước sửa tiếp theo là thêm clarification routing: khi referent/thuật ngữ không đủ rõ,
+Tutor phải hỏi một câu làm rõ trước khi giải thích. Sau đó chạy lại riêng năm ambiguous
+case cộng toàn bộ 40-case regression suite; chỉ xem xét ship khi overall ≥90%, không còn
+high-risk blocker và các gate đã khóa đều đạt. Judge vẫn cần human audit cho tới khi một
+tập held-out mới chứng minh TPR/TNR ≥85%.
 
-- Nếu Ship: monitoring tuần đầu xem gì, sample bao nhiêu %, alert ở ngưỡng nào?
-- Nếu Hold: đòn bẩy tiếp theo (prompt → model → architecture) và metric chứng minh đã sẵn sàng?
+Nếu một candidate sau đạt gate và được ship, tuần đầu audit người 10% trace/ngày,
+theo dõi riêng slice ambiguous/high-risk và dừng rollout nếu xuất hiện bất kỳ blocker
+high-risk hoặc overall rolling giảm dưới 90%.
 
 ### Câu hỏi tự soi
 
-- Tin cậy nhất: out-of-scope (`sc-32`–`sc-36`) đạt 100%. Đáng lo nhất: quote
-  paraphrase xuất hiện rộng từ `sc-01`, `sc-02` đến các câu process; `sc-08` JSON vỡ.
-- Nếu chỉ fix một thứ: buộc quote được copy/chọn từ retrieved section, không cho model
-  tự sinh lại quote.
+- Tin cậy nhất: code checks và out-of-scope đều đạt 100%. Đáng lo nhất:
+  `case_type=ambiguous` có 0/5 Pass và Judge bỏ sót 4/4 human Fail.
+- Nếu chỉ fix một thứ: thêm clarification routing cho câu thiếu referent hoặc thuật ngữ
+  có nhiều cách hiểu; không để Tutor tự đoán ý người dùng.
 - Chạy lại eval mỗi khi đổi system prompt, retrieval, model hoặc corpus; ngoài ra chạy
   regression hàng tuần. PM sở hữu gate, kỹ thuật xử lý lỗi code/retrieval và reviewer
   xem sample high-risk.
