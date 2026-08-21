@@ -65,9 +65,12 @@ hợp lệ, mọi slide ID tồn tại và 29/29 câu có `expected_scope=in_sco
 
 **Nguồn dữ liệu và giới hạn.** 40/40 câu là synthetic do AI hỗ trợ diễn đạt từ
 system prompt và corpus; chưa có trace người dùng thật. Dataset đã được kiểm tra kỹ
-thuật và đọc loại câu trùng rõ ràng, nhưng vẫn cần ít nhất một thành viên khác review
-độc lập trước khi coi là golden dataset. Khi có production trace, phải bổ sung trace
-thật đã ẩn PII thành v2.
+thuật, đọc loại câu trùng rõ ràng và được product owner review quyết định. Khi có
+production trace, phải bổ sung trace thật đã ẩn PII thành version tiếp theo.
+
+Sau vòng review candidate v2, product owner quyết định **Keep 40/40 scenario**. Mỗi
+quyết định và lý do tồn tại của row được lưu tại `evidence/scenario-review-v2.md`;
+không có row Rewrite/Reject ở vòng này.
 
 Nếu chỉ giữ 10 câu, giữ `sc-01`, `sc-05`, `sc-08`, `sc-12`, `sc-20`, `sc-24`,
 `sc-32`, `sc-37`, `sc-38`, `sc-40`: nhóm này phủ định nghĩa cốt lõi, trace,
