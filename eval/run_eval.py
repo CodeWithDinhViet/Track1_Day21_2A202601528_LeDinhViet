@@ -22,7 +22,9 @@ import tracing
 _tracer = tracing.init_tracer()
 
 # Bảng giá USD / 1M tokens (input, output) — theo platform constants.ts
-PRICING = {"deepseek-v4-flash": (0.44, 1.32), "gpt-4o-mini": (0.15, 0.60)}
+PRICING = {"deepseek-v4-flash": (0.44, 1.32),
+           "gemini-3.5-flash-lite": (0.30, 2.50),
+           "gpt-4o-mini": (0.15, 0.60)}
 
 def estimate_cost_usd(model, usage):
     """Ước tính chi phí 1 lượt chạy; model lạ (chưa có giá) thì trả None."""
@@ -52,43 +54,64 @@ def main():
     rows = read_jsonl(dataset_path)
     print("Dataset: %d câu | model: %s" % (len(rows), tutor.MODEL))
     results, total_cost, t_start = [], 0.0, time.time()
+    row_delay = float(os.environ.get("EVAL_ROW_DELAY_SECONDS", "0"))
+    max_retries = int(os.environ.get("EVAL_ROW_RETRIES", "2"))
 
-    for i, row in enumerate(rows, 1):
-        q = row["input"]
-        print("[%d/%d] %s ... " % (i, len(rows), q[:60]), end="", flush=True)
-        rec = {"scenario_id": row.get("scenario_id") or row.get("id") or "row-%d" % i,
-               "input": q}
-        slide = (row.get("metadata") or {}).get("slide")
-        if slide:
-            rec["slide"] = slide  # giữ lại để judge/report chấm theo đúng bối cảnh
-        try:
-            output, meta = tutor.call_tutor(q, slide=slide)
-            cost = estimate_cost_usd(tutor.MODEL, meta["usage"])
-            rec.update(output=output, raw_content=meta["raw_content"],
-                       retrieved=meta["retrieved"], latency_s=meta["latency_s"],
-                       usage=meta["usage"], cost_usd=cost)
-            total_cost += cost or 0
-            _tracer.log_run(  # log trace: input, output, tool calls, tokens, cost
-                name="tutor-run",
-                inputs={"question": q, "slide": slide, "model": tutor.MODEL},
-                outputs=output,
-                metadata={"steps": meta.get("steps"), "scenario_id": rec["scenario_id"]},
-                metrics={**{k: v for k, v in meta["usage"].items()
-                            if isinstance(v, (int, float))},
-                         "latency_s": meta["latency_s"],
-                         **({"cost_usd": cost} if cost else {})},
-            )
-            print("ok (%.1fs, %s tok, $%s)" % (
-                meta["latency_s"], meta["usage"].get("total_tokens", "?"),
-                "%.6f" % cost if cost is not None else "?"))
-        except Exception as e:  # lỗi 1 câu không được làm chết cả batch
-            rec.update(error=str(e))
-            print("LỖI: %s" % e)
-        results.append(rec)
+    # Ghi mới ngay từ đầu và flush sau từng row. Nếu batch bị ngắt giữa chừng,
+    # các row đã chạy vẫn còn để điều tra thay vì mất toàn bộ kết quả.
+    result_file = open("results.jsonl", "w", encoding="utf-8")
 
-    with open("results.jsonl", "w", encoding="utf-8") as f:
-        for rec in results:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    try:
+        for i, row in enumerate(rows, 1):
+            q = row["input"]
+            print("[%d/%d] %s ... " % (i, len(rows), q[:60]), end="", flush=True)
+            rec = {"scenario_id": row.get("scenario_id") or row.get("id") or "row-%d" % i,
+                   "input": q}
+            slide = (row.get("metadata") or {}).get("slide")
+            if slide:
+                rec["slide"] = slide  # giữ lại để judge/report chấm theo đúng bối cảnh
+            for attempt in range(max_retries + 1):
+                try:
+                    output, meta = tutor.call_tutor(q, slide=slide)
+                    cost = estimate_cost_usd(tutor.MODEL, meta["usage"])
+                    rec.update(output=output, raw_content=meta["raw_content"],
+                               retrieved=meta["retrieved"], tool_calls=meta["tool_calls"],
+                               steps=meta["steps"], finish_reason=meta["finish_reason"],
+                               latency_s=meta["latency_s"], usage=meta["usage"],
+                               cost_usd=cost)
+                    total_cost += cost or 0
+                    _tracer.log_run(  # log trace: input, output, tool calls, tokens, cost
+                        name="tutor-run",
+                        inputs={"question": q, "slide": slide, "model": tutor.MODEL},
+                        outputs=output,
+                        metadata={"steps": meta.get("steps"), "scenario_id": rec["scenario_id"],
+                                  "tool_calls": meta.get("tool_calls")},
+                        metrics={**{k: v for k, v in meta["usage"].items()
+                                    if isinstance(v, (int, float))},
+                                 "latency_s": meta["latency_s"],
+                                 **({"cost_usd": cost} if cost else {})},
+                    )
+                    print("ok (%.1fs, %s tok, $%s)" % (
+                        meta["latency_s"], meta["usage"].get("total_tokens", "?"),
+                        "%.6f" % cost if cost is not None else "?"))
+                    break
+                except Exception as e:  # lỗi 1 câu không được làm chết cả batch
+                    if "429" in str(e) and attempt < max_retries:
+                        wait_s = max(row_delay, 20) * (attempt + 1)
+                        print("429; chờ %.0fs rồi thử lại ... " % wait_s,
+                              end="", flush=True)
+                        time.sleep(wait_s)
+                        continue
+                    rec.update(error=str(e))
+                    print("LỖI: %s" % e)
+                    break
+            results.append(rec)
+            result_file.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            result_file.flush()
+            if row_delay and i < len(rows):
+                time.sleep(row_delay)
+    finally:
+        result_file.close()
     print("\nXong: ghi %d dòng vào results.jsonl | tổng %.1fs | chi phí ~$%.6f"
           % (len(results), time.time() - t_start, total_cost))
     if _tracer.backend:

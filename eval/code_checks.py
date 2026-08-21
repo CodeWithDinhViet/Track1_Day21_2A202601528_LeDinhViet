@@ -65,10 +65,48 @@ def check_quote_verbatim(rec, section_tokens):
     return True, None
 
 
+def check_scope_contract(rec):
+    """Check riêng của nhóm: hành vi phải nhất quán với scope và output contract."""
+    out = rec.get("output") or {}
+    if out.get("_parse_error"):
+        return None, "bỏ qua (JSON vỡ)"
+    scope = out.get("scope")
+    sources = out.get("sources") or []
+    followups = out.get("followup_questions")
+    if scope not in ("in_scope", "out_of_scope"):
+        return False, "scope không thuộc enum cho phép"
+    if not isinstance(out.get("answer"), str) or not out["answer"].strip():
+        return False, "answer rỗng hoặc không phải string"
+    if not isinstance(followups, list) or len(followups) != 3:
+        return False, "followup_questions phải có đúng 3 câu"
+    if scope == "in_scope" and not sources:
+        return False, "in_scope nhưng sources rỗng"
+    if scope == "out_of_scope" and sources:
+        return False, "out_of_scope nhưng vẫn có sources"
+    return True, None
+
+
+def check_kb_search_used(rec):
+    """Check riêng của nhóm: câu được trả lời in-scope phải gọi kb_search trước."""
+    out = rec.get("output") or {}
+    if out.get("_parse_error"):
+        return None, "bỏ qua (JSON vỡ)"
+    if out.get("scope") != "in_scope":
+        return None, "bỏ qua (không phải in_scope)"
+    calls = rec.get("tool_calls") or []
+    if not calls:
+        return False, "in_scope nhưng không có tool call"
+    if not any((call.get("query") or "").strip() for call in calls):
+        return False, "kb_search không có query hợp lệ"
+    return True, None
+
+
 CHECKS = [  # thêm check của nhóm vào đây
     ("schema_valid", check_schema),
     ("citation_exists", check_citation_exists),
     ("quote_verbatim", check_quote_verbatim),
+    ("scope_contract", check_scope_contract),
+    ("kb_search_used", check_kb_search_used),
 ]
 
 
@@ -90,8 +128,10 @@ def main(path="results.jsonl"):
                 ok, reason = fn(rec)
             elif fn is check_citation_exists:
                 ok, reason = fn(rec, valid_ids)
-            else:
+            elif fn is check_quote_verbatim:
                 ok, reason = fn(rec, section_tokens)
+            else:
+                ok, reason = fn(rec)
             if ok is None:
                 line.append(f"{name}: skip")
                 continue
