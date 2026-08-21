@@ -118,9 +118,11 @@ Ví dụ near-miss: một answer đúng ý nhưng quote được viết lại ch
 citation validity**, vì contract yêu cầu nguyên văn. Một câu out-of-scope từ chối
 đúng nhưng thiếu đúng 3 follow-up sẽ Pass scope routing nhưng Fail schema contract.
 
-Chưa có vòng chấm chéo độc lập của con người; đây là việc còn thiếu trước calibration.
-Điểm dễ bất đồng dự kiến là groundedness (mức suy diễn nào được phép) và pedagogy
-("vừa đủ" là bao nhiêu), nên note khi chấm phải ghi tiêu chí gây fail.
+Vòng nhãn đầu gồm 40/40 row: AI áp dụng rubric để đề xuất nhãn và người nộp đọc lại,
+xác nhận từng quyết định. Kết quả chốt là 20 Pass / 20 Fail. Đây là một vòng
+human-in-the-loop, nhưng chưa phải phép đo inter-rater agreement độc lập giữa nhiều
+người. Điểm dễ bất đồng dự kiến là groundedness (mức suy diễn nào được phép) và
+pedagogy ("vừa đủ" là bao nhiêu), nên note mỗi row ghi rõ tiêu chí gây fail.
 
 ---
 
@@ -158,7 +160,14 @@ hai check bổ sung của bài. Judge v1 chỉ chấm groundedness/scope theo
 > Judge chỉ đáng tin khi đã calibrate với chuẩn vàng của con người. Đây là minh chứng
 > cho việc đó.
 
-- Bạn đã **gán nhãn tay** bao nhiêu row? (labels.csv, export từ report.html)
+Golden labels v1 có **40 row**, gồm 20 Pass và 20 Fail tại
+`evidence/labels.csv`. Quy trình: AI đề xuất theo rubric + code evidence, sau đó người
+nộp review và xác nhận. Bản đề xuất trước xác nhận được giữ tại
+`evidence/labels-ai-assisted.csv` để minh bạch provenance.
+
+Judge v1 chưa chạy được tại thời điểm khóa labels vì OpenAI API trả
+`insufficient_quota`. Agreement/confusion matrix sẽ được điền sau khi bổ sung API
+credit; không suy đoán số liệu khi chưa có verdict thật.
 - Chạy `python3 eval/judge.py`: **agreement** giữa judge và nhãn người là bao nhiêu %? Dán
   confusion matrix vào đây.
 - Judge **sai ở đâu**? (chặt quá / lỏng quá / lệch ở nhóm câu nào — in-scope hay
