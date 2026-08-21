@@ -23,11 +23,12 @@ def read_labels(path="labels.csv"):
 
 def main():
     labels_path = os.environ.get("EVAL_LABELS_PATH", "labels.csv")
+    verdicts_path = os.environ.get("EVAL_VERDICTS_PATH", "verdicts.jsonl")
     report_path = os.environ.get("EVAL_REPORT_PATH", "report.html")
     label_key = os.environ.get("EVAL_LABEL_KEY", "evalkit-labels")
     export_name = os.environ.get("EVAL_LABEL_EXPORT", "labels.csv")
     results = read_jsonl("results.jsonl")
-    verdicts = {v["scenario_id"]: v for v in read_jsonl("verdicts.jsonl")}
+    verdicts = {v["scenario_id"]: v for v in read_jsonl(verdicts_path)}
     labels = read_labels(labels_path)
     if not results:
         print("Chưa có results.jsonl — report sẽ trống. Chạy python3 eval/run_eval.py trước.")
