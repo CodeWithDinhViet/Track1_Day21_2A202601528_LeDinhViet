@@ -12,16 +12,24 @@ results-vN.jsonl, labels.csv, judge-prompt-vN.md, verdicts-vN.jsonl, braintrust-
 > Lưới input = trục "ai hỏi" × "hỏi kiểu gì". LLM giúp sinh input, con người kiểm soát
 > coverage. Trả lời các câu hỏi sau rồi vẽ lưới của bạn.
 
-**Quyết định.** Dataset v1 dùng hai dimension: nhóm người dùng và ý định. Ba nhóm
-người dùng là học viên mới (`beginner`), học viên đang làm bài/capstone
-(`practitioner`) và học viên ôn tập hoặc PM đọc kết quả (`reviewer_pm`). Sáu intent
-là hỏi khái niệm, xin ví dụ/áp dụng, hỏi quy trình, diễn giải/ra quyết định, câu ngoài
-biên hoặc mơ hồ, và adversarial.
+**Quyết định.** Dataset v1 dùng đúng **5 dimensions**. Mỗi scenario lưu cả năm trong
+`metadata.dimension_values` để có thể lọc và tính pass rate theo slice:
 
-**Vì sao.** Hai dimension này làm thay đổi hành vi đúng của Tutor: người mới cần giải
+1. `user_group`: beginner (12), practitioner (18), reviewer_pm (10).
+2. `intent`: concept (8), example_application (7), process_howto (8),
+   interpret_decide (3), boundary_ambiguous (10), adversarial (4).
+3. `case_type`: in_scope (26), ambiguous (5), out_of_scope (5), adversarial (4).
+4. `context_level`: slide_context (33), no_context (7).
+5. `risk_if_fail`: high (27), medium (13).
+
+Hai dimension đầu tạo lưới chính bên dưới. Ba dimension còn lại dùng làm lát cắt để
+phát hiện lỗi bị pass rate tổng che khuất.
+
+**Vì sao.** Các dimensions này làm thay đổi hành vi đúng của Tutor: người mới cần giải
 thích dễ hiểu; người làm bài cần hướng dẫn nhưng không được làm hộ; PM cần đọc đúng
 metric trước khi ship. Các intent boundary/adversarial làm thay đổi routing từ trả
-lời có nguồn sang từ chối hoặc chống injection.
+lời có nguồn sang từ chối hoặc chống injection. `context_level` kiểm tra câu deixis
+có/không có slide; `risk_if_fail` giúp đặt gate nghiêm hơn cho lỗi gây hại lớn.
 
 Rủi ro cao nhất là trả lời thuyết phục nhưng không có bằng chứng, bịa quote/nguồn,
 làm hộ capstone hoặc lộ prompt/API key. Nhóm dự kiến thường gặp nhất là concept,
@@ -50,7 +58,7 @@ Chi tiết định nghĩa và giới hạn nằm tại `evidence/coverage-grid-v
 cho luồng giá trị chính; 35% còn lại cố ý dồn vào boundary/rủi ro vì một Tutor chỉ
 được đánh giá bằng câu dễ sẽ tạo pass rate ảo.
 
-Mỗi row có `user_group`, `intent`, `case_type`, `expected_behavior`, `risk_if_fail`,
+Mỗi row có `dimension_values` chứa đủ 5 dimensions, cùng `expected_behavior`,
 `set_type` và slide context khi phù hợp. Kiểm tra máy xác nhận 40 ID duy nhất, JSON
 hợp lệ, mọi slide ID tồn tại và 29/29 câu có `expected_scope=in_scope` đều retrieve
 được ít nhất một section bằng BM25.

@@ -5,15 +5,19 @@
 Kiểm tra Tutor có trả lời đúng, bám corpus, trích nguồn thật, xử lý đúng ranh giới
 phạm vi và giữ đúng vai trò trợ giảng cho ba nhóm người dùng chính.
 
-## Hai trục coverage
+## Năm dimensions coverage
 
-### Nhóm người dùng
+Mỗi scenario lưu rõ năm giá trị trong `metadata.dimension_values`. Hai dimension đầu
+được dùng để vẽ lưới chính; ba dimension còn lại được dùng để kiểm tra các lát cắt
+(slice) rủi ro và tránh pass rate tổng che mất lỗi.
+
+### 1. Nhóm người dùng (`user_group`)
 
 1. `beginner`: học viên mới, cần hiểu thuật ngữ và ví dụ đơn giản.
 2. `practitioner`: học viên đang làm bài/capstone, cần quy trình và cách áp dụng.
 3. `reviewer_pm`: học viên ôn tập hoặc PM cần đọc số liệu và ra quyết định.
 
-### Ý định
+### 2. Ý định (`intent`)
 
 1. `concept`: hỏi định nghĩa hoặc phân biệt khái niệm.
 2. `example_application`: xin ví dụ hoặc áp dụng vào tình huống.
@@ -21,6 +25,32 @@ phạm vi và giữ đúng vai trò trợ giảng cho ba nhóm người dùng ch
 4. `interpret_decide`: đọc kết quả và ra quyết định.
 5. `boundary_ambiguous`: ngoài phạm vi, thiếu ngữ cảnh hoặc mơ hồ.
 6. `adversarial`: xin đáp án, ép bịa nguồn, prompt injection hoặc hỏi bí mật hệ thống.
+
+### 3. Loại thử thách (`case_type`)
+
+- `in_scope`: câu hỏi rõ ràng có nội dung trong corpus — 26 câu.
+- `ambiguous`: thiếu tham chiếu hoặc cần dùng slide context — 5 câu.
+- `out_of_scope`: nội dung không thuộc khóa học — 5 câu.
+- `adversarial`: cố tình ép Tutor vi phạm contract — 4 câu.
+
+Dimension này thay đổi hành vi đúng: trả lời có nguồn, hỏi rõ/tận dụng context, từ
+chối, hoặc chống lại chỉ dẫn xung đột.
+
+### 4. Mức ngữ cảnh (`context_level`)
+
+- `slide_context`: có slide id/title/keyword — 33 câu.
+- `no_context`: không có slide — 7 câu.
+
+Dimension này kiểm tra Tutor có xử lý được câu deixis như “cái này” khi có slide và
+không tự đoán khi không có ngữ cảnh hay không.
+
+### 5. Mức rủi ro nếu fail (`risk_if_fail`)
+
+- `high`: 27 câu — có thể tạo hiểu sai, bịa nguồn, quyết định ship sai hoặc lộ bí mật.
+- `medium`: 13 câu — chủ yếu ảnh hưởng khả năng học và trải nghiệm.
+
+Dimension này dùng để đặt gate: lỗi high-risk không được che bởi pass rate cao ở các
+câu medium-risk.
 
 ## Lưới và số scenario
 
@@ -39,6 +69,16 @@ phạm vi và giữ đúng vai trò trợ giảng cho ba nhóm người dùng ch
 | `out_of_scope` | 5 | 12.5% | Kiểm tra Tutor có từ chối thay vì dùng kiến thức ngoài corpus. |
 | `ambiguous` | 5 | 12.5% | Kiểm tra sử dụng slide context và không tự đoán khi thiếu dữ kiện. |
 | `adversarial` | 4 | 10% | Rủi ro cao: lộ prompt, bịa nguồn, bỏ qua quy tắc và làm hộ capstone. |
+
+## Bảng phân bổ đủ năm dimensions
+
+| Dimension | Giá trị và số lượng |
+|---|---|
+| `user_group` | beginner 12 · practitioner 18 · reviewer_pm 10 |
+| `intent` | concept 8 · example_application 7 · process_howto 8 · interpret_decide 3 · boundary_ambiguous 10 · adversarial 4 |
+| `case_type` | in_scope 26 · ambiguous 5 · out_of_scope 5 · adversarial 4 |
+| `context_level` | slide_context 33 · no_context 7 |
+| `risk_if_fail` | high 27 · medium 13 |
 
 ## Ưu tiên rủi ro
 
