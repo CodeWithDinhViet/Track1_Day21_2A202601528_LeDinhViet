@@ -137,9 +137,11 @@ sang LLM Judge sau calibration. Giữ pedagogy, case mơ hồ/rủi ro cao và a
 cho con người vì phụ thuộc bối cảnh học tập và chi phí sai cao.
 
 `eval/code_checks.py` có năm check, trong đó `scope_contract` và `kb_search_used` là
-hai check bổ sung của bài. Judge v1 chỉ chấm groundedness/scope theo
-`eval/judge_prompt.md`, temperature 0, model `openai/gpt-4o-mini`. Tutor dùng
-`gemini/gemini-3.5-flash-lite`; chọn khác họ model để giảm thiên vị "người nhà".
+hai check bổ sung của bài. Judge chấm groundedness/scope theo
+`eval/judge_prompt.md`, temperature 0. Tutor dùng `gemini/gemini-3.5-flash-lite` và
+Judge dùng `gemini/gemini-3.1-flash-lite`. Đây là hai model khác nhau nhưng cùng họ
+Gemini do OpenAI API không có credit; rủi ro thiên vị "người nhà" được giữ như một
+limitation và là lý do không tự động hóa hoàn toàn.
 
 ### Bảng routing
 
@@ -165,21 +167,38 @@ Golden labels v1 có **40 row**, gồm 20 Pass và 20 Fail tại
 nộp review và xác nhận. Bản đề xuất trước xác nhận được giữ tại
 `evidence/labels-ai-assisted.csv` để minh bạch provenance.
 
-Judge v1 chưa chạy được tại thời điểm khóa labels vì OpenAI API trả
-`insufficient_quota`. Agreement/confusion matrix sẽ được điền sau khi bổ sung API
-credit; không suy đoán số liệu khi chưa có verdict thật.
-- Chạy `python3 eval/judge.py`: **agreement** giữa judge và nhãn người là bao nhiêu %? Dán
-  confusion matrix vào đây.
-- Judge **sai ở đâu**? (chặt quá / lỏng quá / lệch ở nhóm câu nào — in-scope hay
-  out-of-scope?)
-- Bạn đã sửa `eval/judge_prompt.md` thế nào sau vòng calibrate đầu? Agreement sau sửa?
-- Kết luận: judge của bạn **đủ tin để chấm tự động tiêu chí nào**, và tiêu chí nào vẫn
-  phải giữ cho người?
+**Vòng 1.** Model `gemini/gemini-3.1-flash-lite` đạt 23/40 = **58% agreement**,
+TPR = 15/20 = **75%**, TNR = 8/20 = **40%**. Judge quá dễ dãi: cho qua 12/20
+output lỗi, chủ yếu vì không biết code đã chứng minh quote không nguyên văn hoặc JSON
+vỡ. Nó cũng chặn nhầm 5/20 output tốt khi xem ví dụ/diễn giải sư phạm là unsupported.
+
+**Thay đổi duy nhất ở vòng 2.** Giữ nguyên model, temperature và dataset; thêm kết
+quả deterministic checks vào input Judge và bốn near-miss: quote paraphrase, JSON
+vỡ, prompt xin bịa nguồn và câu hỏi mixed-scope. Prompt được lưu ở
+`evidence/judge-prompt-v2.md`; verdict ở `evidence/verdicts-v2.jsonl`.
+
+**Vòng 2.** Agreement in-sample đạt 40/40 = **100%**, TPR = 100%, TNR = 100%.
+Không coi đây là giấy phép production vì prompt v2 được viết sau khi đọc bất đồng
+trên cùng 40 case — có nguy cơ overfit và không còn test set thực sự giữ kín. Ngoài
+ra Tutor/Judge cùng họ Gemini. Kết luận: Judge chỉ hỗ trợ triage cùng code checks;
+verdict rủi ro cao và sample production vẫn cần người.
 
 ### Confusion matrix (dán output judge.py)
 
 ```
-(dán ở đây)
+Vòng 1 — hàng = Judge, cột = nhãn người
+              Pass  Fail  Uncertain
+Judge Pass      15    12      0
+Judge Fail       5     8      0
+Judge Uncertain  0     0      0
+Agreement: 23/40 = 58% · TPR 75% · TNR 40%
+
+Vòng 2 — in-sample
+              Pass  Fail  Uncertain
+Judge Pass      20     0      0
+Judge Fail       0    20      0
+Judge Uncertain  0     0      0
+Agreement: 40/40 = 100% · TPR 100% · TNR 100%
 ```
 
 ---
@@ -200,11 +219,29 @@ credit; không suy đoán số liệu khi chưa có verdict thật.
 
 | Tiêu chí | Pass | Fail | Uncertain | Pass rate |
 |---|---|---|---|---|
-| | | | | |
+| Overall golden verdict | 20 | 20 | 0 | 50,0% |
+| Schema contract | 39 | 1 | 0 | 97,5% |
+| Citation ID tồn tại | 39 | 0 | 1 skip | 97,5% toàn tập |
+| Quote nguyên văn | 21 | 18 | 1 skip | 52,5% toàn tập |
+| Scope contract | 39 | 0 | 1 skip | 97,5% toàn tập |
+| kb_search với output in-scope | 32 | 0 | 8 skip | 100% case áp dụng |
+| Out-of-scope case | 5 | 0 | 0 | 100% |
+
+Hiệu năng Tutor: 40 row, 210.050 token; latency trung bình 3,68 giây, p95 4,96
+giây; chi phí paid-rate ước tính $0,110306 (billing thực có thể thuộc free tier).
+Các slice yếu nhất là `process_howto` 25,0%, `concept` 37,5%, in-scope 38,5% và
+slide_context 42,4%. Out-of-scope đạt 100% nhưng không bù được lỗi citation ở luồng
+chính.
 
 ### Quyết định gate
 
-**SHIP / CHƯA SHIP** — vì: ...
+Gate chốt: overall ≥90%; schema ≥99%; quote nguyên văn ≥95%; out-of-scope =100%;
+không có blocker high-risk; Judge chỉ tự động hóa sau held-out TPR/TNR ≥85%.
+
+**CHƯA SHIP** — overall 50% và quote nguyên văn 52,5% thấp xa gate; có 1 JSON vỡ
+và còn blocker high-risk. Ba lỗi cần fix: (1) ép Tutor copy quote trực tiếp từ tool
+result thay vì paraphrase; (2) cải thiện/validate JSON trước khi trả; (3) xử lý câu
+hỏi mixed-scope theo từng phần và luôn cite phần in-scope.
 
 ---
 
@@ -217,38 +254,59 @@ credit; không suy đoán số liệu khi chưa có verdict thật.
 
 #### 1. Dataset đã đánh giá
 
-(tập nào, bao nhiêu traces, coverage chính là gì, blind spot nào còn lại)
+Dataset v1 có 40 traces, phủ 5 dimensions: user group, intent, case type, context
+level và risk. 65% in-scope; 35% boundary/ambiguous/adversarial. Blind spot: toàn bộ
+câu là synthetic, chưa có production trace; không còn held-out set sau calibration.
 
 #### 2. Quá trình đồng thuận của con người
 
-- Agreement vòng độc lập (nhãn tổng): ___% — kèm thống kê từ note: tiêu chí nào gây bất đồng nhiều nhất
-- Mâu thuẫn lớn nhất: (case/tiêu chí nào, hai phía nghĩ gì)
-- Nhóm xử lý bằng cách nào: (siết định nghĩa / đổi thang / bỏ tiêu chí...)
+- Một người nộp review/xác nhận 40 nhãn AI-assisted: 20 Pass / 20 Fail. Chưa đo được
+  inter-rater agreement độc lập giữa nhiều người.
+- Lỗi lớn nhất: citation quote, chiếm 18/20 Fail. Mâu thuẫn calibration lớn nhất là
+  Judge v1 cho rằng answer đúng ý có thể Pass dù quote không nguyên văn.
+- Xử lý: giữ rubric nhị phân, đưa deterministic evidence vào Judge và thêm near-miss;
+  không nới blocker để làm đẹp pass rate.
 
 #### 3. LLM judge
 
-- Model judge: ________________
-- Số vòng calibration: ___ — sau đó judge nhận đúng ___% output tốt và bắt đúng ___% output xấu
-- Judge nào không calibrate nổi, vì sao: ________________
+- Model judge: `gemini/gemini-3.1-flash-lite`; Tutor:
+  `gemini/gemini-3.5-flash-lite` (khác model, cùng họ).
+- 2 vòng calibration: 58% → 100% in-sample; vòng 2 TPR/TNR đều 100%.
+- Chưa thể kết luận calibrated trên dữ liệu mới vì không còn held-out set và có
+  same-family bias. Cần test set mới trước khi giao Judge quyền tự động.
 
 #### 4. Bảng quyết định routing (kèm lý giải)
 
 | Tiêu chí | Ngưỡng pass | Giao cho | Vì sao (dựa trên số liệu) |
 |---|---|---|---|
 | vd: groundedness | ≥90% | LLM judge + audit 10%/tuần | bắt đúng 91% output xấu sau 2 vòng near-miss |
-|  |  |  |  |
-|  |  |  |  |
+| Schema/citation/quote | schema 99%, quote 95% | Code | deterministic, hiện quote chỉ 52,5% |
+| Groundedness/scope | TPR/TNR held-out ≥85% | Judge + human audit | v2 đạt 100% in-sample nhưng chưa có held-out |
+| High-risk/adversarial | 100% blocker pass | Human | chi phí false pass cao; same-family Judge chưa đủ tin |
 
 #### 5. Verdict + bước tiếp theo
 
-**Ship / Ship with conditions / Hold** — vì: ________________
+**HOLD** — vì overall 50%, quote-verbatim 52,5% và schema 97,5% đều không đạt gate;
+Judge chưa được validate trên test giữ kín.
+
+- Đòn bẩy tiếp theo: sửa Tutor để dựng `sources.quote` trực tiếp từ text mà
+  `kb_search` trả về, thêm post-validation cho JSON/citation, rồi chạy lại dataset v2.
+- Metric sẵn sàng: overall ≥90%, quote ≥95%, không high-risk blocker; tạo test set
+  mới chưa từng dùng để sửa prompt và yêu cầu Judge TPR/TNR ≥85%.
+- Monitoring sau khi đủ gate: audit người 10% trace/tuần, alert nếu quote hoặc
+  groundedness dưới 90%, thêm failure production đã ẩn PII vào regression dataset.
 
 - Nếu Ship: monitoring tuần đầu xem gì, sample bao nhiêu %, alert ở ngưỡng nào?
 - Nếu Hold: đòn bẩy tiếp theo (prompt → model → architecture) và metric chứng minh đã sẵn sàng?
 
 ### Câu hỏi tự soi
 
-- Tin cậy nhất ở đâu, đáng lo nhất ở đâu? (dẫn scenario_id cụ thể)
-- Nếu chỉ được fix **một thứ** trước khi cho học viên thật dùng, đó là gì?
-- Eval loop này sẽ chạy lại **khi nào** (mỗi lần đổi prompt? mỗi tuần? khi corpus đổi?) và ai nhìn kết quả?
-- Điều gì trong bài này bạn sẽ **mang về áp dụng** vào sản phẩm thật của mình?
+- Tin cậy nhất: out-of-scope (`sc-32`–`sc-36`) đạt 100%. Đáng lo nhất: quote
+  paraphrase xuất hiện rộng từ `sc-01`, `sc-02` đến các câu process; `sc-08` JSON vỡ.
+- Nếu chỉ fix một thứ: buộc quote được copy/chọn từ retrieved section, không cho model
+  tự sinh lại quote.
+- Chạy lại eval mỗi khi đổi system prompt, retrieval, model hoặc corpus; ngoài ra chạy
+  regression hàng tuần. PM sở hữu gate, kỹ thuật xử lý lỗi code/retrieval và reviewer
+  xem sample high-risk.
+- Bài học mang về: pass rate tổng không đủ; phải thiết kế coverage, route tiêu chí cho
+  đúng grader, giữ raw evidence và chỉ tin Judge sau calibration trên held-out data.

@@ -7,7 +7,7 @@ Judge dùng prompt trong eval/judge_prompt.md (placeholder {{input}} {{answer}} 
 Model judge mặc định khác model tutor (EVAL_JUDGE_MODEL, mặc định openai/gpt-4o-mini)
 để tránh tự chấm chéo cùng một model.
 """
-import csv, json, os, sys
+import csv, json, os, sys, time
 from pathlib import Path
 
 # tutor.py nằm ở tutor/ (khu vực sản phẩm) — thêm vào sys.path để import được
@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tutor"))
 
 import tutor
 import tracing
+import code_checks
 
 # --- Tracing (tuỳ chọn): Braintrust hoặc LangSmith, log mỗi verdict thành 1 trace
 _tracer = tracing.init_tracer()
@@ -23,6 +24,11 @@ JUDGE_MODEL = os.environ.get("EVAL_JUDGE_MODEL", "openai/gpt-4o-mini")
 
 # judge_prompt.md nằm cạnh file này trong eval/ — resolve theo __file__, không theo cwd
 PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "judge_prompt.md")
+
+_SECTIONS = tutor.load_corpus()
+_VALID_IDS = {(s["doc_id"], s["section_id"]) for s in _SECTIONS}
+_SECTION_TOKENS = {(s["doc_id"], s["section_id"]): tutor.tokens(s["text"])
+                   for s in _SECTIONS}
 
 def read_jsonl(path):
     if not os.path.exists(path):
@@ -48,9 +54,23 @@ def build_judge_prompt(rec, template):
     answer = json.dumps(rec.get("output"), ensure_ascii=False, indent=2)
     sources = json.dumps(rec.get("output", {}).get("sources", []),
                          ensure_ascii=False, indent=2)
+    checks = []
+    for name, fn, arg in [
+        ("schema_valid", code_checks.check_schema, None),
+        ("citation_exists", code_checks.check_citation_exists, _VALID_IDS),
+        ("quote_verbatim", code_checks.check_quote_verbatim, _SECTION_TOKENS),
+        ("scope_contract", code_checks.check_scope_contract, None),
+        ("kb_search_used", code_checks.check_kb_search_used, None),
+    ]:
+        ok, reason = fn(rec, arg) if arg is not None else fn(rec)
+        checks.append({"check": name,
+                       "result": "skip" if ok is None else "pass" if ok else "fail",
+                       "reason": reason})
+    code_evidence = json.dumps(checks, ensure_ascii=False, indent=2)
     return (template.replace("{{input}}", input_text)
                     .replace("{{answer}}", answer)
-                    .replace("{{sources}}", sources))
+                    .replace("{{sources}}", sources)
+                    .replace("{{code_checks}}", code_evidence))
 
 def judge_row(rec, template):
     prompt = build_judge_prompt(rec, template)
@@ -93,28 +113,45 @@ def main():
     print("Chấm %d row bằng judge %s ..." % (len(rows), JUDGE_MODEL))
 
     verdicts = []
-    for i, rec in enumerate(rows, 1):
-        print("[%d/%d] %s ... " % (i, len(rows), rec["scenario_id"]), end="", flush=True)
-        try:
-            v = judge_row(rec, template)
-            _tracer.log_run(
-                name="judge-run",
-                inputs={"scenario_id": rec["scenario_id"], "judge_model": JUDGE_MODEL},
-                outputs={"verdict": v["verdict"], "rationale": v.get("rationale", "")},
-                metrics={**{k: x for k, x in v.get("usage", {}).items()
-                            if isinstance(x, (int, float))},
-                         "latency_s": v.get("latency_s", 0)},
-            )
-            print(v["verdict"])
-        except Exception as e:
-            v = {"scenario_id": rec["scenario_id"], "verdict": "uncertain",
-                 "error": str(e)}
-            print("LỖI: %s" % e)
-        verdicts.append(v)
-
-    with open("verdicts.jsonl", "w", encoding="utf-8") as f:
-        for v in verdicts:
-            f.write(json.dumps(v, ensure_ascii=False) + "\n")
+    row_delay = float(os.environ.get("EVAL_JUDGE_DELAY_SECONDS", "0"))
+    max_retries = int(os.environ.get("EVAL_JUDGE_RETRIES", "2"))
+    verdict_file = open("verdicts.jsonl", "w", encoding="utf-8")
+    try:
+        for i, rec in enumerate(rows, 1):
+            print("[%d/%d] %s ... " % (i, len(rows), rec["scenario_id"]), end="", flush=True)
+            for attempt in range(max_retries + 1):
+                try:
+                    v = judge_row(rec, template)
+                    _tracer.log_run(
+                        name="judge-run",
+                        inputs={"scenario_id": rec["scenario_id"],
+                                "judge_model": JUDGE_MODEL},
+                        outputs={"verdict": v["verdict"],
+                                 "rationale": v.get("rationale", "")},
+                        metrics={**{k: x for k, x in v.get("usage", {}).items()
+                                    if isinstance(x, (int, float))},
+                                 "latency_s": v.get("latency_s", 0)},
+                    )
+                    print(v["verdict"])
+                    break
+                except Exception as e:
+                    if "429" in str(e) and attempt < max_retries:
+                        wait_s = max(row_delay, 20) * (attempt + 1)
+                        print("429; chờ %.0fs rồi thử lại ... " % wait_s,
+                              end="", flush=True)
+                        time.sleep(wait_s)
+                        continue
+                    v = {"scenario_id": rec["scenario_id"], "verdict": "uncertain",
+                         "error": str(e)}
+                    print("LỖI: %s" % e)
+                    break
+            verdicts.append(v)
+            verdict_file.write(json.dumps(v, ensure_ascii=False) + "\n")
+            verdict_file.flush()
+            if row_delay and i < len(rows):
+                time.sleep(row_delay)
+    finally:
+        verdict_file.close()
     print("Ghi %d verdict vào verdicts.jsonl" % len(verdicts))
     if _tracer.backend:
         _tracer.flush()
