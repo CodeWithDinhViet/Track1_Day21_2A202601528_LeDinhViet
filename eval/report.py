@@ -22,9 +22,13 @@ def read_labels(path="labels.csv"):
                 for r in csv.DictReader(f) if r.get("scenario_id")}
 
 def main():
+    labels_path = os.environ.get("EVAL_LABELS_PATH", "labels.csv")
+    report_path = os.environ.get("EVAL_REPORT_PATH", "report.html")
+    label_key = os.environ.get("EVAL_LABEL_KEY", "evalkit-labels")
+    export_name = os.environ.get("EVAL_LABEL_EXPORT", "labels.csv")
     results = read_jsonl("results.jsonl")
     verdicts = {v["scenario_id"]: v for v in read_jsonl("verdicts.jsonl")}
-    labels = read_labels()
+    labels = read_labels(labels_path)
     if not results:
         print("Chưa có results.jsonl — report sẽ trống. Chạy python3 eval/run_eval.py trước.")
     # Gộp 3 nguồn thành 1 list row để nhúng vào HTML
@@ -39,10 +43,12 @@ def main():
                      "verdict": verdicts.get(sid, {}).get("verdict"),
                      "rationale": verdicts.get(sid, {}).get("rationale", ""),
                      "human_label": labels.get(sid, "")})
-    html = TEMPLATE.replace("__DATA__", json.dumps(rows, ensure_ascii=False))
-    with open("report.html", "w", encoding="utf-8") as f:
+    html = (TEMPLATE.replace("__DATA__", json.dumps(rows, ensure_ascii=False))
+                    .replace("__LABEL_KEY__", json.dumps(label_key))
+                    .replace("__EXPORT_NAME__", json.dumps(export_name)))
+    with open(report_path, "w", encoding="utf-8") as f:
         f.write(html)
-    print("Đã sinh report.html (%d dòng dữ liệu). Mở bằng: open report.html" % len(rows))
+    print("Đã sinh %s (%d dòng dữ liệu)." % (report_path, len(rows)))
 
 # Giao diện: mọi logic render/lọc/gán nhãn chạy hoàn toàn trong trình duyệt.
 TEMPLATE = """<!doctype html><html lang="vi"><head><meta charset="utf-8">
@@ -71,7 +77,7 @@ Lọc verdict: <select id="flt"><option value="">Tất cả</option><option>pass
 <button onclick="exportCsv()">Export labels.csv</button><span id="stat"></span></header>
 <main id="list"></main>
 <script>
-var ROWS=__DATA__, KEY="evalkit-labels";
+var ROWS=__DATA__, KEY=__LABEL_KEY__;
 var saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}
 // tương thích ngược: bản cũ lưu value là string label thuần -> coi như {label, note:""}
 function norm(v){return typeof v=="string"?{label:v,note:""}:(v||{label:"",note:""})}
@@ -112,7 +118,7 @@ function exportCsv(){var s="scenario_id,label,note\\n";
  ROWS.forEach(function(r){var c=cur(r.scenario_id,r.human_label);
   s+=q(r.scenario_id)+","+q(c.label)+","+q(c.note)+"\\n"});
  var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([s],{type:"text/csv"}));
- a.download="labels.csv";a.click();}
+ a.download=__EXPORT_NAME__;a.click();}
 document.getElementById("flt").onchange=render;render();
 </script></body></html>"""
 
