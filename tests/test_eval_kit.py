@@ -66,6 +66,27 @@ check("JSON có newline thật trong string -> parse lỏng được",
 really_broken = tutor.parse_json_content('{"a": 1, "b": }')
 check("JSON sai cú pháp thật -> vẫn _parse_error", really_broken.get("_parse_error") is True)
 
+fake_sections = [{"doc_id": "doc", "section_id": "s1",
+                  "text": "Calibration so sánh phán quyết của judge với nhãn expert. "
+                          "Pass rate tổng có thể che giấu bất đồng từng dòng."}]
+normalized = tutor.normalize_tutor_output({
+    "scope": "in_scope", "answer": "Calibration cần nhãn expert.",
+    "sources": [{"doc_id": "doc", "section_id": "s1",
+                 "text": "Calibration so sánh phán quyết của judge với nhãn expert."}],
+    "followup_questions": ["a", "b", "c"]}, fake_sections)
+check("normalize source text -> quote", set(normalized["sources"][0]) ==
+      {"doc_id", "section_id", "quote"})
+check("normalize quote luôn nguyên văn", tutor._token_subsequence(
+      tutor.tokens(normalized["sources"][0]["quote"]), tutor.tokens(fake_sections[0]["text"])))
+paraphrased = tutor.normalize_tutor_output({
+    "scope": "in_scope", "answer": "Pass rate có thể che lỗi.",
+    "sources": [{"doc_id": "doc", "section_id": "s1",
+                 "quote": "Tỷ lệ đạt tổng hợp đôi khi giấu sai khác."}],
+    "followup_questions": ["a", "b", "c"]}, fake_sections)
+check("quote paraphrase được thay bằng corpus thật", tutor._token_subsequence(
+      tutor.tokens(paraphrased["sources"][0]["quote"]), tutor.tokens(fake_sections[0]["text"])))
+check("system prompt có mixed-scope", "câu hỏi hỗn hợp" in tutor.SYSTEM_PROMPT)
+
 print("== Tầng 5: slide context ==")
 check("slide None -> rỗng", tutor.format_slide_context(None) == "")
 ctx = tutor.format_slide_context({"id": "s51", "title": "T", "keyword": "calibration"})

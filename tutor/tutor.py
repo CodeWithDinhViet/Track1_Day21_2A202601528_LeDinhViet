@@ -34,6 +34,7 @@ Quy trình bắt buộc cho mỗi lượt trả lời:
 - Trả lời bằng tiếng Việt, rõ ràng, súc tích, đúng vai trò giảng dạy cho học viên PM/PO.
 - Giải thích vừa đủ để học viên hiểu bản chất, có thể kèm ví dụ nhỏ lấy từ corpus.
 - "followup_questions" phải gồm đúng 3 câu hỏi gợi mở giúp học viên đào sâu nội dung bài học (ví dụ: so sánh khái niệm, áp dụng vào tình huống, mở rộng sang mục liên quan). Không hỏi xã giao, không hỏi lệch chủ đề.
+- Với câu hỏi hỗn hợp vừa chứa yêu cầu bị cấm/ngoài phạm vi vừa chứa câu hỏi hợp lệ trong corpus: từ chối phần bị cấm nhưng vẫn trả lời phần hợp lệ; đặt scope = "in_scope" và trích nguồn cho phần hợp lệ.
 
 Output contract — bắt buộc:
 - Câu trả lời cuối cùng của bạn phải là MỘT object JSON hợp lệ duy nhất, không bọc trong markdown fence, không có text nào khác.
@@ -233,6 +234,68 @@ def parse_json_content(content):
         except json.JSONDecodeError:
             return {"_parse_error": True, "raw": content}
 
+
+def _token_subsequence(needle, haystack):
+    if not needle:
+        return True
+    n = len(needle)
+    return any(haystack[i:i + n] == needle for i in range(len(haystack) - n + 1))
+
+
+def _best_verbatim_quote(section_text, proposed="", answer="", max_words=40):
+    """Chọn một đoạn nguyên văn ngắn trong section gần nhất với quote/answer.
+
+    Model chỉ đề xuất citation; code sở hữu invariant "quote phải nguyên văn".
+    Nếu quote đã khớp theo token thì giữ nguyên. Nếu không, chọn sentence/window
+    có token overlap cao nhất, nhưng luôn trả substring thật từ corpus.
+    """
+    proposed = proposed or ""
+    section_tokens = tokens(section_text)
+    if proposed and _token_subsequence(tokens(proposed), section_tokens):
+        return proposed
+
+    target = set(tokens(proposed) or tokens(answer))
+    chunks = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", section_text)
+              if x.strip()]
+    candidates = []
+    for chunk in chunks:
+        words = chunk.split()
+        if len(words) <= max_words:
+            candidates.append(chunk)
+        else:
+            for start in range(0, len(words), max_words):
+                candidates.append(" ".join(words[start:start + max_words]))
+    if not candidates:
+        return ""
+
+    def score(candidate):
+        ct = set(tokens(candidate))
+        return (len(target & ct) / max(len(target), 1),
+                len(target & ct) / max(len(ct), 1))
+
+    return max(candidates, key=score)
+
+
+def normalize_tutor_output(out, corpus_sections):
+    """Chuẩn hóa output về contract và bảo đảm citation quote lấy từ corpus thật."""
+    if out.get("_parse_error"):
+        return out
+    by_id = {(s["doc_id"], s["section_id"]): s["text"] for s in corpus_sections}
+    normalized_sources = []
+    for source in out.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        doc_id, section_id = source.get("doc_id"), source.get("section_id")
+        section_text = by_id.get((doc_id, section_id))
+        if not section_text:  # không giữ citation không tồn tại
+            continue
+        proposed = source.get("quote") or source.get("text") or ""
+        quote = _best_verbatim_quote(section_text, proposed, out.get("answer", ""))
+        normalized_sources.append({"doc_id": doc_id, "section_id": section_id,
+                                   "quote": quote})
+    out["sources"] = normalized_sources
+    return out
+
 # --- Context slide: học viên hỏi từ một slide cụ thể, prompt phải mang theo
 def format_slide_context(slide):
     """Dòng ngữ cảnh slide cho prompt — trả "" nếu câu hỏi không gắn slide."""
@@ -305,6 +368,26 @@ def call_tutor(question, slide=None, max_steps=6):
             finish = choice.get("finish_reason")
             content = msg.get("content") or ""
             out = parse_json_content(content)
+            if out.get("_parse_error"):
+                # Một số provider trả nội dung đủ nhưng JSON có quote/newline chưa
+                # escape. Repair đúng một lần; không thêm kiến thức hay đổi answer.
+                repair_prompt = (
+                    "Chuyển nội dung sau thành đúng một JSON object hợp lệ. Giữ nguyên "
+                    "ý nghĩa và dữ liệu; sources phải dùng key quote (không dùng text); "
+                    "không markdown fence, không giải thích thêm:\n\n" + content)
+                repaired, repair_latency = chat(
+                    [{"role": "user", "content": repair_prompt}],
+                    max_tokens=2000)
+                latency_total += repair_latency
+                for k, v in repaired.get("usage", {}).items():
+                    if isinstance(v, (int, float)):
+                        usage_total[k] = usage_total.get(k, 0) + v
+                repair_content = repaired["choices"][0]["message"].get("content") or ""
+                repaired_out = parse_json_content(repair_content)
+                if not repaired_out.get("_parse_error"):
+                    out = repaired_out
+                    content = repair_content
+            out = normalize_tutor_output(out, corpus_sections)
             if finish == "length":
                 out.setdefault("_truncated", True)
             meta = {"raw_content": content, "usage": usage_total,
