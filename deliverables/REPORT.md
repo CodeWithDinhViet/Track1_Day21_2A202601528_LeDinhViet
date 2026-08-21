@@ -235,8 +235,10 @@ chính.
 
 ### Quyết định gate
 
-Gate chốt: overall ≥90%; schema ≥99%; quote nguyên văn ≥95%; out-of-scope =100%;
-không có blocker high-risk; Judge chỉ tự động hóa sau held-out TPR/TNR ≥85%.
+Gate cho candidate v2 được product owner chốt trước khi sửa/chạy v2 và lưu tại
+`evidence/release-gates-v2.md`: overall ≥90%; schema ≥99%; quote nguyên văn ≥95%;
+out-of-scope =100%; không có blocker high-risk; Judge chỉ tự động hóa sau held-out
+TPR/TNR ≥85%.
 
 **CHƯA SHIP** — overall 50% và quote nguyên văn 52,5% thấp xa gate; có 1 JSON vỡ
 và còn blocker high-risk. Ba lỗi cần fix: (1) ép Tutor copy quote trực tiếp từ tool
